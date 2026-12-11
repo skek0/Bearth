@@ -12,7 +12,7 @@ public class InfoPanel : MonoBehaviour
 
     private void Start()
     {
-        PointerInputHandler.Instance.HoverTargetChanged += UpdatePanel;
+        InputController.Instance.Pointer.HoverTargetChanged += UpdatePanel;
     }
 
     private void UpdatePanel(GameObject panellableObject)
@@ -34,7 +34,11 @@ public class InfoPanel : MonoBehaviour
             ClearPanel();
         }
     }
-
+    private void OnDestroy()
+    {
+        if (InputController.Instance != null)
+            InputController.Instance.Pointer.HoverTargetChanged -= UpdatePanel;
+    }
     void ClearPanel()
     {
         moduleImage.sprite = null;

@@ -1270,7 +1270,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 635515dc84ce0db4a98959636748d06e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::EnterNamePopup
-  popupType: 0
+  layer: 3
   backdrop: {fileID: 6165760978344896560}
   nameInputField: {fileID: 8255236612153593193}
   confirmButton: {fileID: 7836408409532908512}

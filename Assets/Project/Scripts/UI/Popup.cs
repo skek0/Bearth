@@ -1,9 +1,8 @@
 using UnityEngine;
 using UnityEngine.UI;
 
-public class Popup : MonoBehaviour
+public class Popup : UIView
 {
-    [SerializeField] protected UIManager.PopupType popupType;
     [SerializeField] PopupBackdrop backdrop;
 
     protected virtual void OnEnable()
@@ -16,5 +15,5 @@ public class Popup : MonoBehaviour
         backdrop.Clicked -= Cancel;
     }
 
-    protected virtual void Cancel() { UIManager.Instance.HidePopup(popupType); }
+    protected virtual void Cancel() { UIManager.Instance.Close(this); }
 }

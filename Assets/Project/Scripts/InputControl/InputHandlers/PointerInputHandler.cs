@@ -3,52 +3,61 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 
-public class PointerInputHandler : SceneSingleton<PointerInputHandler>
+public sealed class PointerInputHandler
 {
-    [Header("Refs")]
-    [SerializeField] private Camera mainCam;
-
-    [Header("Physics")]
-    [SerializeField] private LayerMask layerMask;
-
     public event Action<GameObject> HoverTargetChanged;
 
-    private PlayerInputActions.PointerControlActions pointerControl;
-    private bool dragging;
-    private bool selectRequested;
-    private ISelectable controllingObj;
-    private IHoverable currentHover;
+    readonly PlayerInputActions.PointerControlActions pointerControl;
+    readonly LayerMask layerMask;
 
-    protected override void Awake()
+    Camera mainCam;
+    bool enabled;
+    bool dragging;
+    bool selectRequested;
+    ISelectable controllingObj;
+    IHoverable currentHover;
+
+    public PointerInputHandler(PlayerInputActions.PointerControlActions pointerControl, LayerMask layerMask)
     {
-        base.Awake();
-        if (mainCam == null) mainCam = Camera.main;
-        if (mainCam == null)
-            Debug.LogError("[PointerInputHandler] mainCam is null");
+        this.pointerControl = pointerControl;
+        this.layerMask = layerMask;
     }
 
-    private void OnEnable()
+    public void OnEnable()
     {
-        pointerControl = InputController.Instance.Actions.PointerControl;
-        pointerControl.Enable();
+        if (enabled) return;
+        enabled = true;
 
         pointerControl.Select.performed += OnSelectStart;
         pointerControl.Select.canceled += OnSelectEnd;
     }
 
-    private void OnDisable()
+    public void OnDisable()
     {
-        pointerControl.Disable();
+        if (!enabled) return;
+        enabled = false;
+
         pointerControl.Select.performed -= OnSelectStart;
         pointerControl.Select.canceled -= OnSelectEnd;
-        
+
         dragging = false;
         selectRequested = false;
+        ClearHover();
         ClearCurrentControl();
     }
 
-    private void Update()
+    /// <summary> InputController.Update에서 매 프레임 호출 </summary>
+    public void Tick()
     {
+        if (!enabled) return;
+
+        // 게임 입력 차단 중(맵 꺼짐)이면 PointerPos가 (0,0)이므로 처리하지 않음
+        if (!pointerControl.enabled || !TryCacheCamera())
+        {
+            ClearHover();
+            return;
+        }
+
         UpdateHover();
         UpdateDrag();
         if (selectRequested)
@@ -58,27 +67,40 @@ public class PointerInputHandler : SceneSingleton<PointerInputHandler>
         }
     }
 
-    private void UpdateHover()
+    // 씬이 바뀌면 카메라가 바뀌므로 파괴됐을 때 다시 찾음
+    bool TryCacheCamera()
     {
-        if (EventSystem.current.IsPointerOverGameObject())
+        if (mainCam == null) mainCam = Camera.main;
+        return mainCam != null;
+    }
+
+    static bool IsPointerOverUI() =>
+        EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+
+    Collider2D OverlapPointer()
+    {
+        Vector2 screenPos = pointerControl.PointerPos.ReadValue<Vector2>();
+        var sp = new Vector3(screenPos.x, screenPos.y, -mainCam.transform.position.z);
+        Vector2 worldPos = mainCam.ScreenToWorldPoint(sp);
+        return Physics2D.OverlapPoint(worldPos, layerMask);
+    }
+
+    void UpdateHover()
+    {
+        // UI 위에 마우스가 올라가있으면 hover 처리하지 않음
+        if (IsPointerOverUI())
         {
-            // UI 위에 마우스가 올라가있으면 hover 처리하지 않음
-            currentHover?.OnHoverExit();
-            currentHover = null;
+            ClearHover();
             return;
         }
 
-        Vector2 screenPos = pointerControl.PointerPos.ReadValue<Vector2>();
-
-        var sp = new Vector3(screenPos.x, screenPos.y, -mainCam.transform.position.z);
-        Vector2 worldPos = mainCam.ScreenToWorldPoint(sp);
-
-        Collider2D col = Physics2D.OverlapPoint(worldPos, layerMask);
+        Collider2D col = OverlapPointer();
 
         IHoverable nextHover = null;
-
         if (col != null)
             col.TryGetComponent(out nextHover);
+
+        if (currentHover.IsNull()) currentHover = null; // 호버 중 파괴된 경우
 
         if (ReferenceEquals(currentHover, nextHover))
         {
@@ -88,14 +110,14 @@ public class PointerInputHandler : SceneSingleton<PointerInputHandler>
 
         currentHover?.OnHoverExit();
         currentHover = nextHover;
-        if(currentHover != null)
+        if (currentHover != null)
         {
             currentHover.OnHoverEnter();
             HoverTargetChanged?.Invoke(col.gameObject);
         }
     }
 
-    private void UpdateDrag()
+    void UpdateDrag()
     {
         // 드래그중인 오브젝트 파괴 고려
         if (controllingObj.IsNull()) return;
@@ -105,44 +127,35 @@ public class PointerInputHandler : SceneSingleton<PointerInputHandler>
         controllingObj.OnDrag(screenPos);
     }
 
-    private void OnSelectStart(InputAction.CallbackContext ctx)
+    void OnSelectStart(InputAction.CallbackContext ctx)
     {
         selectRequested = true;
     }
-    private void ProcessSelect()
+
+    void ProcessSelect()
     {
         ClearCurrentControl();
 
-        if (EventSystem.current.IsPointerOverGameObject())
+        if (IsPointerOverUI())
             return;
 
         dragging = false;
 
-        if (mainCam == null)
-            return;
-
-        Vector2 screenPos = pointerControl.PointerPos.ReadValue<Vector2>();
-
-        var sp = new Vector3(screenPos.x, screenPos.y, -mainCam.transform.position.z);
-        Vector2 worldPos = mainCam.ScreenToWorldPoint(sp);
-
-        Collider2D col = Physics2D.OverlapPoint(worldPos, layerMask);
-
+        Collider2D col = OverlapPointer();
         if (col == null)
             return;
 
-        if (!col.TryGetComponent<ISelectable>(out var selectable) 
+        if (!col.TryGetComponent<ISelectable>(out var selectable)
             || selectable == null
             || !selectable.CanSelect)
             return;
 
         controllingObj = selectable;
-
         dragging = true;
         controllingObj.OnSelected();
     }
 
-    private void OnSelectEnd(InputAction.CallbackContext ctx)
+    void OnSelectEnd(InputAction.CallbackContext ctx)
     {
         if (!dragging) return;
 
@@ -154,10 +167,11 @@ public class PointerInputHandler : SceneSingleton<PointerInputHandler>
         ClearCurrentControl();
     }
 
-    private void ClearCurrentControl()
+    void ClearHover()
     {
-        if (controllingObj == null) return;
-        
-        controllingObj = null;
+        if (!currentHover.IsNull()) currentHover.OnHoverExit();
+        currentHover = null;
     }
+
+    void ClearCurrentControl() => controllingObj = null;
 }

@@ -55,16 +55,21 @@ public static class SceneSaveLoad
         }
 
         // 검사 통과 후에만 팝업 오픈
-        var popupObj = UIManager.Instance.ShowPopup(UIManager.PopupType.SaveName);
-        if (popupObj == null || !popupObj.TryGetComponent(out EnterNamePopup popup)) return;
+        var popup = UIManager.Instance.Show<EnterNamePopup>();
+        if (popup == null) return;
 
         popup.Confirmed += OnConfirmed;
+        popup.Closed += OnClosed;
 
         void OnConfirmed(string shipId)
         {
-            popup.Confirmed -= OnConfirmed;
             if (core == null) return;
             WriteEnemyShip(core, shipId);
+        }
+        void OnClosed(UIView _)
+        {
+            popup.Confirmed -= OnConfirmed;
+            popup.Closed -= OnClosed;
         }
     }
     private static void WriteEnemyShip(CoreModule core, string rawShipId)
